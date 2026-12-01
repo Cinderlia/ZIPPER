@@ -247,6 +247,8 @@ return $this->services->get(Performer::class)->run($formatter, 'formatter', comp
 | 13 | ORM / PDO 预处理语句不被识别为读库源 | P1 | 未做 | `$con->prepare($sql)` + `$stmt->fetch()` 不在 `sqlQueries` 名单，加了也会被 `ambiguousExecutorNames` 挡；另有 `hydrate($row)` 写 `$this->f` 与静态属性两层传播缺口。ChurchCRM 3 条 CVE 卡在这（40593 `UserEditor.php:399`、39336 的配置值链）。详见 §13，推荐方案 B（按 `PDOStatement` 接收者类型认源） |
 | 14 | 包装式请求 API 与项目级净化包装（Symfony / phpMyFAQ） | P1 | 源侧已修，传播侧未做 | `PHPTaintSourceSearcher.requestSources()` 原先只认超全局，`methods` 配置进不了 default 源（已改为 `superGlobalFetching ++ methodCalls`）；builtin 的 `PHP.methods` 补了 26 条 receiver 限定条目（`$request`/`$this->request` 的 `getContent`，以及 `->{query,request,cookies,headers,attributes,files}->get|all`），`genericSanitizer` 补 `filterVar`/`filterInput`。phpMyFAQ 实测 `default sources=292` 但仍 0 条路径：值要跨 `json_decode` → 实体 setter → repository 读库 → getter → `render(file:, context:)` 四跳，对象字段/实体 getter 未建模是最后一环。详见 §14 |
 | 12 | `$arr[$var]` 写入不产生内存定义（数组图缺边） | P2 | 未做 | `MemoryUtils.getMemPtrs` 的 `<operator>.indexAccess` 只认 `StringLiteral`/`IntLiteral` 下标，`$sComment[$plg_fundID] = $aRow['plg_comment']` 这类写入被丢，读点自然拿不到污点。ChurchCRM 实测（见 §12）：新增 sink 行 71、误报约 70%，唯一直接收益是 CVE-2026-40483（`PledgeEditor.php:734`）。建议做成默认关的开关 `--enable-index-write-flow` |
+| 15 | 跨方法数组返回丢污点（Laravel 请求类 trait / 事件 payload） | P1 | 同方法部分已做（`--enable-array-copies`），跨方法未做 | `return ['k'=>$v]` → `$x = $obj->method()` → `$x['k']` 这一跳没有边；Firefly 三条 CVE 链都卡在这里（`ConvertsDataTypes`、`$request->all()`、事件 payload）。六链合计 347 条切片、三条链 0/3。用户 2026-12-01 “暂时放弃，记进 todo”。详见 §15 |
+
 
 ---
 
@@ -339,3 +341,42 @@ public function getUserName() { return $this->usr_username; }   // :867
 
 结论：源与 sink 两端都已就位，中间还差“请求值 → 实体对象字段 → 读库 → 模板上下文”的跨对象传播，
 补 §3.3/§13 的字段传播后这条链才有机会连通。
+
+---
+
+## 15. 跨方法数组返回丢污点（2026-12-01，Firefly III 6.4.0，暂时放弃，已做一半）
+
+**背景**：换框架到 Laravel（Firefly III）后，报告里三条数据流（请求→写 `piggy_banks.name`、读 piggy 名→写
+`audit_log_entries.after`、读 `audit_log_entries`→`resources/views/list/ale.twig:96/99`）一条都抓不到。
+
+**已定位的真实断点**（最小用例在容器 `/home/so/share/t-trait{,A..G}`）：
+
+| 用例 | 形态 | 结果 |
+|---|---|---|
+| E | `$v = $r->get("name"); echo $v;` | 通 |
+| F | `$d = array(); $d["name"] = $_GET["name"]; echo $d["name"];` | 通 |
+| D | `$d = ["name" => $_GET["name"]]; echo $d["name"];` | 断 → 已通（见下） |
+| G | `$d = [$_GET["name"]]; echo $d[0];` | 断 → 已通（见下） |
+| A / C / trait | 数组在 trait 或其它方法里构造，**跨方法**返回后读元素 | **仍断** |
+
+原因：PHP 前端把数组字面量降级成 `$tmp0 = array(); $tmp0["k"] = $v; $d = $tmp0`，元素写落在临时变量上，
+而 `$d = $tmp0` 这条**整变量复制**不携带元素定义（内存模型只有逐元素 `ArrayIndexPtr`，没有整数组复制语义）。
+
+**已实现**：`--enable-array-copies`（`zipper-core/.../passes/ArrayCopyFlowPass.scala`，默认关，提交 `2f92530`）：
+同方法内收集字面量元素写，求变量复制的传递闭包，再把值按 `key` 连到目标变量 `$x["key"]` 的读点
+（每 key 上限 40）。小用例 D/G/B 由 0 变 1，耗时 2 秒级（Firefly 上 119 条边 / 388 复制点 / 5815 方法）。
+
+**仍未解决**（本条待办的主体）：**跨方法数组返回**。`return ['k' => $v];` 之后
+`$x = $obj->method(); $x['k']` 这一跳没有任何边，而 Laravel 的请求类 trait（`ConvertsDataTypes`）、
+`$request->all()` 之后的 `$data = [...]`、事件 payload 全是这个形态，所以：
+
+- Firefly 六链（开 `--enable-array-copies` + `--enable-template-sinks` + `--enable-framework-flow` +
+  `--enable-model-attributes`）：`xss-direct 0`、`xss-second-order 8(8 linked)`、`sqlwrite-direct 15`、
+  `read-to-write 162`、`sqlread-direct 1`、`sqlwrite-second-order 161(161 linked)`，合计 **347 条切片**（基线 349，
+  几乎无变化），三条 CVE 链仍是 **0/3**；唯一新增的相关写点是
+  `app/Repositories/PiggyBank/ModifiesPiggyBanks.php:176 $repetition->save()`（不是 CVE 端点）。
+- 需要的下一条 pass：把 `return [...]` 的元素值按 key 连到「调用该方法得到的变量」的 `$x[key]` 读点，
+  需按返回类型/方法名限定以免误报；用户 2026-12-01 指示“暂时放弃，记进 todo”。
+
+**运行注意**：Firefly 的 CPG（`/home/so/share/full2-firefly3/cpg.bin`）跑 navi 需要 `-Xmx200g`，
+60g 会 `java.lang.OutOfMemoryError: Java heap space`。
