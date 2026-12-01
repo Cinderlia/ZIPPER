@@ -92,6 +92,10 @@ class TaintModule extends AppModule {
           logger.info("Bridging array builders")
           new bee.zipper.core.cpgcreation.php.passes.CompactFlowPass(cpg).createAndApply()
         }
+        if (basicConfig.engineConfig.enableWordPress && basicConfig.projectConfig.isLoadingCpgMode) {
+          logger.info("Bridging WordPress row hydration")
+          new bee.zipper.core.cpgcreation.php.passes.RowHydrationFlowPass(cpg).createAndApply()
+        }
         // Casts only add edges, so they are applied to loaded CPGs as well.
         logger.info("Bridging type casts")
         new bee.zipper.core.cpgcreation.php.passes.CastFlowPass(cpg).createAndApply()

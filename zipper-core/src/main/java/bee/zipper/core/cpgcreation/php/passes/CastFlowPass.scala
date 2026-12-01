@@ -44,7 +44,24 @@ class CastFlowPass(cpg: Cpg) extends CpgPass(cpg) {
       }
     }
 
-    if (edges > 0) logger.info(s"Bridged $edges value flows through $sites casts")
+    // `isset( $post->post_title ) ? $post->post_title : ''` is a `<operator>.conditional`; its branches are the value
+    // the expression carries, so both the then and the else branch have to reach the conditional itself.
+    cpg.call(Operators.conditional).foreach { conditional =>
+      conditional.argument.drop(1).foreach { branch =>
+        builder.addEdge(branch, conditional, EdgeTypes.REACHING_DEF)
+        FeatureTagger.bind(builder, branch, GlobalDataDependency)
+        edges += 1
+        sites += 1
+      }
+      conditional.astParent.foreach {
+        case parent: Call =>
+          builder.addEdge(conditional, parent, EdgeTypes.REACHING_DEF)
+          edges += 1
+        case _ =>
+      }
+    }
+
+    if (edges > 0) logger.info(s"Bridged $edges value flows through $sites casts and conditionals")
   }
 }
 

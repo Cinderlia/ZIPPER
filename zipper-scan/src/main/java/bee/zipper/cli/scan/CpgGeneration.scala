@@ -181,6 +181,13 @@ object CpgGeneration {
       new TemplateSinkPass(cpg).createAndApply()
     }
 
+    // WordPress hydrates a model from a database row with a variable property name. The row value is tied to
+    // the reads of the user-visible fields, otherwise no title or comment text ever reaches its echo.
+    if (c.enableWordPress) {
+      logger.info("Bridging WordPress row hydration")
+      new RowHydrationFlowPass(cpg).createAndApply()
+    }
+
     fieldSummaryMode(c.fieldSummary).foreach { mode =>
       logger.info(s"Bridging object field reads and writes ($mode)")
       new ClassFieldFlowPass(cpg, includeGlobal = mode == FieldSummaryGlobals).createAndApply()
