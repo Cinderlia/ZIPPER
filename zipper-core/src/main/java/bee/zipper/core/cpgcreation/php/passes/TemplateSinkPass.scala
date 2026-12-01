@@ -28,7 +28,7 @@ import scala.util.matching.Regex
   * The bridging is name based, so it reports where a value *can* end up, not that it certainly does; it is opt-in for
   * that reason.
   */
-class TemplateSinkPass(cpg: Cpg) extends CpgPass(cpg) {
+class TemplateSinkPass(cpg: Cpg, followIncludes: Boolean = false) extends CpgPass(cpg) {
   import TemplateSinkPass.*
 
   private val logger = LoggerFactory.getLogger(this.getClass)
@@ -70,7 +70,7 @@ class TemplateSinkPass(cpg: Cpg) extends CpgPass(cpg) {
     lastEdges = 0
 
     templateAnchors().foreach { case (anchor, name) =>
-      templates.get(normalize(name)).foreach { template =>
+      resolvedTemplates(name, templates).foreach { template =>
         val method = Option(anchor.method)
         val values = contextValues(anchor)
         if (values.nonEmpty) {
@@ -101,16 +101,57 @@ class TemplateSinkPass(cpg: Cpg) extends CpgPass(cpg) {
     sinks
   }
 
+  /** The template a call names, plus — when includes are followed — everything it pulls in, transitively. A page that
+    * renders `transactions/show.twig` therefore reaches the `|raw` outputs of `list/ale.twig` it includes.
+    */
+  private def resolvedTemplates(name: String, templates: Map[String, Template]): List[Template] = {
+    val direct = templates.get(normalize(name)).toList
+    if (!followIncludes) return direct
+    val seen = mutable.Set.empty[String]
+    val out  = mutable.ListBuffer.empty[Template]
+    def visit(key: String): Unit =
+      if (!seen.contains(key)) {
+        seen += key
+        templates.get(key).foreach { template =>
+          out += template
+          template.includes.foreach(visit)
+        }
+      }
+    direct.foreach(template => visit(normalize(template.path)))
+    out.toList
+  }
+
   /** Calls that name a template file: `render('faq.twig', $vars)`, `loadTemplate('./faq.twig')`, and the named argument
     * form `render(file: '/faq.twig', context: [...])` used by Symfony style controllers.
     */
-  private def templateAnchors(): List[(Call, String)] =
-    cpg.call
+  private def templateAnchors(): List[(Call, String)] = {
+    val explicit = cpg.call
       .filter { call =>
         call.argument.l.exists(node => stringLiteral(node).exists(_.endsWith(".twig")))
       }
       .toList
       .flatMap(call => call.argument.l.flatMap(stringLiteral).find(_.endsWith(".twig")).map(call -> _))
+    (explicit ++ viewAnchors()).distinctBy(pair => (pair._1.id, pair._2))
+  }
+
+  /** Laravel style template names: `view('list.ale')` addresses `resources/views/list/ale.twig` and the call carries no
+    * file extension, so the dotted name is reduced to a file stem and matched against the template names on disk.
+    */
+  private def viewAnchors(): List[(Call, String)] =
+    cpg.call
+      .filter(call => viewCallNames.contains(call.name.toLowerCase))
+      .toList
+      .flatMap { call =>
+        call.argumentOption(1).flatMap(stringLiteral).flatMap { literal =>
+          if (literal.endsWith(".twig") || literal.contains("/")) None
+          else {
+            val name = literal.split("\\.").lastOption.getOrElse(literal)
+            if (name.isEmpty) None else Some(call -> (name + ".twig"))
+          }
+        }
+      }
+
+  private val viewCallNames: Set[String] = Set("view", "make", "template")
 
   /** The values a page hands to the template, as `(key, node)` pairs. Keys come from array literal entries and from
     * `$vars['key'] = $value` assignments; values without a key are reported under the empty key so the coarse fallback
@@ -230,7 +271,7 @@ class TemplateSinkPass(cpg: Cpg) extends CpgPass(cpg) {
       .dispatchType("STATIC_DISPATCH")
       .methodFullName(sinkName)
 
-  private case class Template(path: String, rawKeys: List[(String, Int)])
+  private case class Template(path: String, rawKeys: List[(String, Int)], includes: Set[String])
 
   private def loadTemplates(root: String): Map[String, Template] = {
     val out  = mutable.Map.empty[String, Template]
@@ -248,11 +289,23 @@ class TemplateSinkPass(cpg: Cpg) extends CpgPass(cpg) {
         .foreach { path =>
           val relative = base.relativize(path).toString
           val keys     = rawKeys(path, relative)
-          if (keys.nonEmpty) out += normalize(relative) -> Template(relative, keys)
+          if (keys.nonEmpty) out += normalize(relative) -> Template(relative, keys, includedTemplates(path))
         }
     } finally stream.close()
     logger.info("Template sinks: " + out.size + " Twig templates with raw output below " + root)
     out.toMap
+  }
+
+  /** Templates a file pulls in (`{% include 'list.ale' %}`, `{% extends 'layout' %}`, `{% embed %}`), reduced to the
+    * file stem the template map is keyed by: a page that renders `show.twig` also renders what `show.twig` includes.
+    */
+  private def includedTemplates(path: Path): Set[String] = {
+    val text = new String(Files.readAllBytes(path), StandardCharsets.UTF_8)
+    includeDirective
+      .findAllMatchIn(text)
+      .map(m => m.group(1).split("/").lastOption.getOrElse(m.group(1)))
+      .map(name => if (name.endsWith(".twig")) name else name.split("\\.").lastOption.getOrElse(name) + ".twig")
+      .toSet
   }
 
   /** Script files that write data into the DOM, mapped to the sink sites found in them. */
@@ -335,6 +388,7 @@ object TemplateSinkPass {
 
   private val rawExpression: Regex     = """\{\{-?(.*?)-?\}\}""".r
   private val rawFilter: Regex         = """\|\s*raw\b""".r
+  private val includeDirective: Regex  = """\{%-?\s*(?:include|extends|embed|use)\s*\(?\s*['"]([^'"]+)['"]""".r
   private val identifierPattern: Regex = """[A-Za-z_][A-Za-z0-9_]*""".r
   private val templateKeywords         = Set("not", "true", "false", "null", "and", "or", "if", "else")
 

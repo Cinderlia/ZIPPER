@@ -178,7 +178,7 @@ object CpgGeneration {
     // only adds sink nodes and edges, so it is inert for projects that ship neither.
     if (c.enableTemplateSinks) {
       logger.info("Bridging template and script sinks")
-      new TemplateSinkPass(cpg).createAndApply()
+      new TemplateSinkPass(cpg, c.enableFrameworkFlow).createAndApply()
     }
 
     // WordPress hydrates a model from a database row with a variable property name. The row value is tied to
@@ -186,6 +186,13 @@ object CpgGeneration {
     if (c.enableWordPress) {
       logger.info("Bridging WordPress row hydration")
       new RowHydrationFlowPass(cpg).createAndApply()
+    }
+
+    // Framework models are filled from arrays (`$model->fill($data)`) and only later persisted; the array keys are
+    // runtime values, so the model variable is what carries the data into `save()`.
+    if (c.enableModelAttributes) {
+      logger.info("Bridging model attribute writes")
+      new ModelAttributeFlowPass(cpg).createAndApply()
     }
 
     fieldSummaryMode(c.fieldSummary).foreach { mode =>

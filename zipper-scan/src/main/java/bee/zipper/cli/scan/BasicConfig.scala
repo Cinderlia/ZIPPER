@@ -290,10 +290,28 @@ class EngineConfig {
   var enableNaviDebugDump: Boolean = false
 
   @CommandLine.Option(
+    names = Array("--enable-model-attributes"),
+    description = Array(
+      "Model framework writes: values handed to `$model->fill($data)` / `setAttribute()` and the right hand side of " +
+        "`$model->field = $value` taint the model variable, which is what `save()`/`update()` write sinks read"
+    )
+  )
+  var enableModelAttributes: Boolean = false
+
+  @CommandLine.Option(
+    names = Array("--enable-framework-flow"),
+    description = Array(
+      "Model framework level end points: Twig templates pulled in by include/extends contribute their sinks, and static " +
+        "factory writes (Model::create(...)) count as SQL write points"
+    )
+  )
+  var enableFrameworkFlow: Boolean = false
+
+  @CommandLine.Option(
     names = Array("--enable-table-join"),
     description = Array(
       "Join navigation segments at table level: a row a request writes into a content table is read back from the " +
-        "same table and rendered (WordPress style storage). Enabled by default in WordPress mode"
+        "same table and rendered (WordPress style storage)"
     )
   )
   var enableTableJoin: Boolean = false
@@ -301,8 +319,7 @@ class EngineConfig {
   @CommandLine.Option(
     names = Array("--enable-array-builders"),
     description = Array(
-      "Bridge array builders such as compact() so the values of the named variables reach the array they build. " +
-        "Enabled by default in WordPress mode."
+      "Bridge array builders such as compact() so the values of the named variables reach the array they build."
     )
   )
   var enableArrayBuilders: Boolean = false

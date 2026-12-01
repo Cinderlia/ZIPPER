@@ -182,7 +182,8 @@ object NaviAnalysis {
   ): Unit = {
     // Table level joins are only meaningful for WordPress style storage; they are enabled by the engine flag and, for
     // WordPress runs, by default (the `wp-table-xss` chain asks for one through its bridge name as well).
-    val enableTableJoin = c.enableTableJoin || c.enableWordPress
+    val enableTableJoin     = c.enableTableJoin
+    val enableFrameworkFlow = c.enableFrameworkFlow
     val sourceSearcher = TaintSourceSearcher.create(
       cpg,
       api.vfg,
@@ -311,14 +312,58 @@ object NaviAnalysis {
       val calls = cpg.call
         .filter(call =>
           sqlExecutorNames.contains(call.name.toLowerCase) ||
-            isRowWriteHelper(call)
+            isRowWriteHelper(call) ||
+            isEloquentWrite(call)
         )
         .filter(call =>
           isRowWriteHelper(call) ||
+            isEloquentWrite(call) ||
             SqlStatementClassifier.kindOfCall(call).contains(SqlStatementKind.Write)
         )
         .toList
-      Map("SqlWrite" -> calls.map(call => CallArgumentSink(call, call.argument.toList): TaintSink))
+      // A model write reads its data through the receiver (`$model->save()` has no arguments), so the receiver is part
+      // of the sink probe; for a plain SQL executor the receiver is the connection and carries no data.
+      Map(
+        "SqlWrite" -> calls.map(call =>
+          CallArgumentSink(call, (call.receiver.toList ++ call.argument.toList)): TaintSink
+        )
+      )
+    }
+
+    /** Eloquent model writes build their SQL inside the framework, so the call itself is the write point: an instance
+      * call on a variable (`$auditLogEntry->save()`) or a static factory call (`PiggyBank::createQuietly($row)`).
+      */
+    def eloquentWriteNames: Set[String] = Set(
+      "save",
+      "saveorfail",
+      "savequietly",
+      "create",
+      "createquietly",
+      "forcecreate",
+      "insert",
+      "insertgetid",
+      "firstorcreate",
+      "updateorcreate",
+      "update",
+      "delete",
+      "forcedelete",
+      "upsert",
+      "insertorignore"
+    )
+
+    def isEloquentWrite(call: Call): Boolean = {
+      val name          = call.name.toLowerCase
+      lazy val receiver = call.receiver.headOption.map(_.code.trim).getOrElse("")
+      // Static factory calls (`PiggyBank::createQuietly($row)`) carry the class in the method full name, not in a
+      // receiver node; the switch decides whether that association is trusted.
+      lazy val owner = {
+        val full = call.methodFullName
+        val idx  = full.indexOf("::")
+        if (idx > 0) full.take(idx).split("[\\\\/]").lastOption.getOrElse("") else ""
+      }
+      val instance = receiver.startsWith("$") && receiver != "$this"
+      val factory = receiver.headOption.exists(_.isUpper) || (enableFrameworkFlow && owner.headOption.exists(_.isUpper))
+      eloquentWriteNames.contains(name) && (instance || factory)
     }
 
     /** Row-level write helpers of application database layers (`$wpdb->insert/update/delete/replace`) carry the SQL

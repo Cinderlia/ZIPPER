@@ -19,18 +19,24 @@
       {
         "name": "HTTP_SERVER_VARS",
         "allowKeys": [
-          "HTTP_REFERER", "QUERY_STRING", "PHP_SELF", "argv"
+          "HTTP_REFERER",
+          "QUERY_STRING",
+          "PHP_SELF",
+          "argv"
         ]
       },
       {
         "name": "_SERVER",
         "allowKeys": [
-          "HTTP_REFERER", "QUERY_STRING", "PHP_SELF", "argv"
+          "HTTP_REFERER",
+          "QUERY_STRING",
+          "PHP_SELF",
+          "argv"
         ]
       }
     ],
     "functions": [],
-        "methods": [
+    "methods": [
       {
         "typeName": null,
         "receiverName": "$request",
@@ -160,45 +166,417 @@
         "typeName": null,
         "receiverName": "$this->request->files",
         "methodName": "all"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "input"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "all"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "string"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "boolean"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "integer"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "float"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "json"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "get"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "only"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "except"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "validated"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "header"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "cookie"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "query"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "post"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "file"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "hasAny"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$request",
+        "methodName": "filled"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "input"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "all"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "string"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "boolean"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "integer"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "float"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "json"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "get"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "only"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "except"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "validated"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "header"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "cookie"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "query"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "post"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "file"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "hasAny"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this->request",
+        "methodName": "filled"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "input"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "all"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "string"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "boolean"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "integer"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "float"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "json"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "get"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "only"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "except"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "validated"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "header"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "cookie"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "query"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "post"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "file"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "hasAny"
+      },
+      {
+        "typeName": null,
+        "receiverName": "$this",
+        "methodName": "filled"
       }
     ],
     "sqlQueries": {
       "functions": [
-        { "name": "sqlQuery" },
-        { "name": "sqlQueryNoLog" },
-        { "name": "sqlQueryNoLogIgnoreError" },
-        { "name": "sqlStatement" },
-        { "name": "sqlStatementNoLog" },
-        { "name": "sqlStatementThrowException" },
-        { "name": "formFetch" },
-        { "name": "fetchRecords" },
-        { "name": "fetchSingleValue" },
-        { "name": "fetchTableColumn" },
-        { "name": "dbQuery" },
-        { "name": "db_select" },
-        { "name": "runQuery" },
-        { "name": "runQueryArray" },
-        { "name": "runQuerySingleResult" }
+        {
+          "name": "sqlQuery"
+        },
+        {
+          "name": "sqlQueryNoLog"
+        },
+        {
+          "name": "sqlQueryNoLogIgnoreError"
+        },
+        {
+          "name": "sqlStatement"
+        },
+        {
+          "name": "sqlStatementNoLog"
+        },
+        {
+          "name": "sqlStatementThrowException"
+        },
+        {
+          "name": "formFetch"
+        },
+        {
+          "name": "fetchRecords"
+        },
+        {
+          "name": "fetchSingleValue"
+        },
+        {
+          "name": "fetchTableColumn"
+        },
+        {
+          "name": "dbQuery"
+        },
+        {
+          "name": "db_select"
+        },
+        {
+          "name": "runQuery"
+        },
+        {
+          "name": "runQueryArray"
+        },
+        {
+          "name": "runQuerySingleResult"
+        }
       ],
       "methods": [
-      { "typeName": null, "receiverName": "$wpdb", "methodName": "query" },
-      { "typeName": null, "receiverName": "$wpdb", "methodName": "get_results" },
-      { "typeName": null, "receiverName": "$wpdb", "methodName": "get_row" },
-      { "typeName": null, "receiverName": "$wpdb", "methodName": "get_var" },
-      { "typeName": null, "receiverName": "$wpdb", "methodName": "get_col" },
-        { "typeName": null, "receiverName": null, "methodName": "getAll" },
-        { "typeName": null, "receiverName": null, "methodName": "getRow" },
-        { "typeName": null, "receiverName": null, "methodName": "getOne" },
-        { "typeName": null, "receiverName": null, "methodName": "getAssoc" },
-        { "typeName": null, "receiverName": null, "methodName": "fetchRow" },
-        { "typeName": null, "receiverName": null, "methodName": "fetchArray" },
-        { "typeName": null, "receiverName": null, "methodName": "fetchAssoc" },
-        { "typeName": null, "receiverName": null, "methodName": "fetchRecords" },
-        { "typeName": null, "receiverName": null, "methodName": "fetchSingleValue" },
-        { "typeName": null, "receiverName": null, "methodName": "fetchTableColumn" },
-        { "typeName": null, "receiverName": null, "methodName": "runQuery" },
-        { "typeName": null, "receiverName": null, "methodName": "runQueryArray" },
-        { "typeName": null, "receiverName": null, "methodName": "runQuerySingleResult" }
+        {
+          "typeName": null,
+          "receiverName": "$wpdb",
+          "methodName": "query"
+        },
+        {
+          "typeName": null,
+          "receiverName": "$wpdb",
+          "methodName": "get_results"
+        },
+        {
+          "typeName": null,
+          "receiverName": "$wpdb",
+          "methodName": "get_row"
+        },
+        {
+          "typeName": null,
+          "receiverName": "$wpdb",
+          "methodName": "get_var"
+        },
+        {
+          "typeName": null,
+          "receiverName": "$wpdb",
+          "methodName": "get_col"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "getAll"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "getRow"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "getOne"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "getAssoc"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "fetchRow"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "fetchArray"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "fetchAssoc"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "fetchRecords"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "fetchSingleValue"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "fetchTableColumn"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "runQuery"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "runQueryArray"
+        },
+        {
+          "typeName": null,
+          "receiverName": null,
+          "methodName": "runQuerySingleResult"
+        }
       ]
     }
   }

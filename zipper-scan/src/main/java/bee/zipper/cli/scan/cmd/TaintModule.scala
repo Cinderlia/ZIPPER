@@ -78,23 +78,21 @@ class TaintModule extends AppModule {
           new bee.zipper.core.cpgcreation.php.passes.ExtractFlowPass(cpg).createAndApply()
         }
         // Dynamic dispatch only adds call and data edges, so a CPG built by an earlier run can gain them.
-        if (
-          (basicConfig.engineConfig.enableDynamicDispatch || basicConfig.engineConfig.enableWordPress) &&
-          basicConfig.projectConfig.isLoadingCpgMode
-        ) {
+        if (basicConfig.engineConfig.enableDynamicDispatch && basicConfig.projectConfig.isLoadingCpgMode) {
           logger.info("Bridging dynamic function dispatch")
           new bee.zipper.core.cpgcreation.php.passes.DynamicDispatchPass(cpg).createAndApply()
         }
-        if (
-          (basicConfig.engineConfig.enableArrayBuilders || basicConfig.engineConfig.enableWordPress) &&
-          basicConfig.projectConfig.isLoadingCpgMode
-        ) {
+        if (basicConfig.engineConfig.enableArrayBuilders && basicConfig.projectConfig.isLoadingCpgMode) {
           logger.info("Bridging array builders")
           new bee.zipper.core.cpgcreation.php.passes.CompactFlowPass(cpg).createAndApply()
         }
         if (basicConfig.engineConfig.enableWordPress && basicConfig.projectConfig.isLoadingCpgMode) {
           logger.info("Bridging WordPress row hydration")
           new bee.zipper.core.cpgcreation.php.passes.RowHydrationFlowPass(cpg).createAndApply()
+        }
+        if (basicConfig.engineConfig.enableModelAttributes && basicConfig.projectConfig.isLoadingCpgMode) {
+          logger.info("Bridging model attribute writes")
+          new bee.zipper.core.cpgcreation.php.passes.ModelAttributeFlowPass(cpg).createAndApply()
         }
         // Casts only add edges, so they are applied to loaded CPGs as well.
         logger.info("Bridging type casts")
@@ -103,7 +101,8 @@ class TaintModule extends AppModule {
         // them without being regenerated.
         if (basicConfig.engineConfig.enableTemplateSinks && basicConfig.projectConfig.isLoadingCpgMode) {
           logger.info("Bridging template and script sinks")
-          new bee.zipper.core.cpgcreation.php.passes.TemplateSinkPass(cpg).createAndApply()
+          new bee.zipper.core.cpgcreation.php.passes.TemplateSinkPass(cpg, basicConfig.engineConfig.enableFrameworkFlow)
+            .createAndApply()
         }
         val projectConfig = basicConfig.projectConfig
         val api           = Api.create(cpg, basicConfig.engineConfig.enhancedValueSetAnalysis)
