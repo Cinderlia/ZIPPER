@@ -299,6 +299,15 @@ class EngineConfig {
   var enableModelAttributes: Boolean = false
 
   @CommandLine.Option(
+    names = Array("--enable-array-copies"),
+    description = Array(
+      "Carry values through array copies: `$d = ['name' => $v]` compiles to a temporary array that is then copied into " +
+        "`$d`, and the copy loses the element definitions, so element reads never see the value"
+    )
+  )
+  var enableArrayCopies: Boolean = false
+
+  @CommandLine.Option(
     names = Array("--enable-framework-flow"),
     description = Array(
       "Model framework level end points: Twig templates pulled in by include/extends contribute their sinks, and static " +

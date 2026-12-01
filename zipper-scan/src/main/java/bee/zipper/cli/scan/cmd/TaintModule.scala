@@ -94,6 +94,10 @@ class TaintModule extends AppModule {
           logger.info("Bridging model attribute writes")
           new bee.zipper.core.cpgcreation.php.passes.ModelAttributeFlowPass(cpg).createAndApply()
         }
+        if (basicConfig.engineConfig.enableArrayCopies && basicConfig.projectConfig.isLoadingCpgMode) {
+          logger.info("Bridging array copies")
+          new bee.zipper.core.cpgcreation.php.passes.ArrayCopyFlowPass(cpg).createAndApply()
+        }
         // Casts only add edges, so they are applied to loaded CPGs as well.
         logger.info("Bridging type casts")
         new bee.zipper.core.cpgcreation.php.passes.CastFlowPass(cpg).createAndApply()

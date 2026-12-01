@@ -195,6 +195,13 @@ object CpgGeneration {
       new ModelAttributeFlowPass(cpg).createAndApply()
     }
 
+    // An array literal is compiled into a temporary array plus a whole-variable copy, and the copy does not carry the
+    // element definitions; the values packed into `['key' => $v]` are therefore invisible to reads of the copy.
+    if (c.enableArrayCopies) {
+      logger.info("Bridging array copies")
+      new ArrayCopyFlowPass(cpg).createAndApply()
+    }
+
     fieldSummaryMode(c.fieldSummary).foreach { mode =>
       logger.info(s"Bridging object field reads and writes ($mode)")
       new ClassFieldFlowPass(cpg, includeGlobal = mode == FieldSummaryGlobals).createAndApply()
