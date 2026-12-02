@@ -296,3 +296,12 @@ PHP 把实参与形参放在同一内存槽，所以函数体里读 `$参数["ke
 
 - 本开关从 include 实参里取最长的字面量路径前缀（如 `vulnerabilities/xss_r/source/`），把该前缀下所有脚本 `<global>` 方法的顶层 `$变量 = 值` / `$变量 .= 值` 连到 require 所在方法里同名变量的标识符（每变量上限 40 个读点、20 个写值）。
 - 实测：DVWA 上 `Bridged 715 value flows through 224 dynamic includes`，六链 sink 数量不变（该场景已由全局数据依赖覆盖）；最小用例（动态 include + 数组参数两跳）0 条 → 1 条。
+
+### 3.12 `--enable-sink-dedup`（默认关，只影响报告）
+
+靶场和框架常把同一段页面头部（欢迎条、导航、页脚）复制进每个 PHP 文件。这时同一个请求源会一路追到上百个文件的同一个 echo，报告里就会出现「一个漏洞 = 180 条切片」。
+
+- 只作用于写报告（`NaviAnalysis.writeGraphs` → `dedupSlices`），不改 CPG、不改污点引擎。
+- 三条收敛规则：①同一个源（请求入口 `file:line`）波及 ≥8 个输出文件 → 视为共享模板，只保留 3 条代表（取不同输出形状）；②同一段输出代码出现在 ≥5 个文件 → 折叠成 1 条；③其余情况每（源, 输出形状）最多 2 条，消掉同一张结果表里多个单元格的重复。
+- 实测 bWAPP：六链合计 **673 → 229** 条（xss-direct 287→88、xss-second-order 267→85、sqlread 60→36、sqlwrite 27→18、read-to-write/sqlwrite-second-order 16→1），删除的文件全部是「只有复制头」的页面；DVWA 对照 45 → 43，反射型和存储型两条 ground truth 的 sink 仍在。
+- 注意：无阈值版本（每一对源+形状都折叠）会误删真漏洞（实测 XVWA 的 `cmdi/home.php:43`、PhoenixCart 的属性表 echo），因此阈值不可去掉。
