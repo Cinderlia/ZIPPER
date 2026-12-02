@@ -308,6 +308,25 @@ class EngineConfig {
   var enableArrayCopies: Boolean = false
 
   @CommandLine.Option(
+    names = Array("--enable-array-params"),
+    description = Array(
+      "Carry array element values across function calls: a file builds `$page['body']` and hands it to a function " +
+        "declared in another file, and only the variable travels with the parameter - the element definitions do not, " +
+        "so `$parameter['body']` inside the callee never sees the value"
+    )
+  )
+  var enableArrayParams: Boolean = false
+
+  @CommandLine.Option(
+    names = Array("--enable-dynamic-includes"),
+    description = Array(
+      "Bridge dynamically named includes: `require_once ROOT . \"dir/{$file}\"` cannot be resolved by the include " +
+        "scope pass, so the variables the candidate scripts define never reach the requiring code"
+    )
+  )
+  var enableDynamicIncludes: Boolean = false
+
+  @CommandLine.Option(
     names = Array("--enable-framework-flow"),
     description = Array(
       "Model framework level end points: Twig templates pulled in by include/extends contribute their sinks, and static " +

@@ -281,3 +281,18 @@ docker exec -d php84-dev bash -lc 'cd /home/so/ZIPPER-SourceCode && \
 - 只在 `--enable-wordpress` 或显式给该开关时生效；新增链 `wp-table-xss`（`default→sqlWrite` + `default→sqlRead` + `wpObject→Xss`）。
 - 收敛条件：两侧表名可解析、交集命中内容表、读侧列可解析（`SELECT *` 放行）、列交集非空、渲染与读库同文件。
 - 实测 WordPress：809 条写读候选 → 324 条读后渲染 → 237 条路径 / 6 个 sink（`comment-template.php:1090/140/407/82`、`post-template.php:206`、`post-thumbnail-template.php:328`）。
+
+### 3.10 `--enable-array-params`（实验，默认关）
+
+PHP 把实参与形参放在同一内存槽，所以函数体里读 `$参数["key"]` 本该看到调用方写进数组元素的值。但当数组在一个文件里组装、函数声明在另一个文件时（`$page["body"] .= ...` → `dvwaHtmlEcho($page)`），随参数走的只有变量本身，元素定义不跟过去，`$参数["key"]` 的读点因此没有 reaching definition。
+
+- 本开关对每次调用按参数序号取实参变量，把该变量在当前方法内的字面量元素写入（`$v["k"] = x`、`$v["k"] .= x`）连到被调方法里同名形参的 `$参数["k"]` 读点（键必须相同，每键上限 60 条）。
+- 解决的是"要素数据经数组参数跨文件传递"这一跳；标量参数本来就通。
+- 实测：最小用例（同目录两个文件）0 条 → 1 条；DVWA 上不改变任何链的 sink 数量（该场景已被超全局/全局桥覆盖），属于对其它形态的补齐。
+
+### 3.11 `--enable-dynamic-includes`（实验，默认关）
+
+`require_once ROOT . "vulnerabilities/xss_r/source/{$f}"` 这种文件名在运行时才确定的 include，include-scope 无法合并，被包含脚本写进全局变量的值（`$html`、`$page`）到不了 require 之后的使用点。
+
+- 本开关从 include 实参里取最长的字面量路径前缀（如 `vulnerabilities/xss_r/source/`），把该前缀下所有脚本 `<global>` 方法的顶层 `$变量 = 值` / `$变量 .= 值` 连到 require 所在方法里同名变量的标识符（每变量上限 40 个读点、20 个写值）。
+- 实测：DVWA 上 `Bridged 715 value flows through 224 dynamic includes`，六链 sink 数量不变（该场景已由全局数据依赖覆盖）；最小用例（动态 include + 数组参数两跳）0 条 → 1 条。

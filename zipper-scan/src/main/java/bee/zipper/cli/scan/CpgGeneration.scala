@@ -202,6 +202,18 @@ object CpgGeneration {
       new ArrayCopyFlowPass(cpg).createAndApply()
     }
 
+    // A function declared in another file receives the argument variable but not the element definitions written into
+    // it, so `$parameter["key"]` inside the callee has no reaching definition.
+    if (c.enableArrayParams) {
+      logger.info("Bridging array parameters")
+      new ArrayParamFlowPass(cpg).createAndApply()
+    }
+
+    if (c.enableDynamicIncludes) {
+      logger.info("Bridging dynamic includes")
+      new DynamicIncludeFlowPass(cpg).createAndApply()
+    }
+
     fieldSummaryMode(c.fieldSummary).foreach { mode =>
       logger.info(s"Bridging object field reads and writes ($mode)")
       new ClassFieldFlowPass(cpg, includeGlobal = mode == FieldSummaryGlobals).createAndApply()
