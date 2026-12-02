@@ -290,6 +290,15 @@ class EngineConfig {
   var enableNaviDebugDump: Boolean = false
 
   @CommandLine.Option(
+    names = Array("--enable-sink-dedup"),
+    description = Array(
+      "Collapse repeated slices in the navigation report: a request source that reaches outputs in many files " +
+        "(shared headers and templates copied per page) is reported as a few representatives instead of one per page"
+    )
+  )
+  var enableSinkDedup: Boolean = false
+
+  @CommandLine.Option(
     names = Array("--enable-model-attributes"),
     description = Array(
       "Model framework writes: values handed to `$model->fill($data)` / `setAttribute()` and the right hand side of " +

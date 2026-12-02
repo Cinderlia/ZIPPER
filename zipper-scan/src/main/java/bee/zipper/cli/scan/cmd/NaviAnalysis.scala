@@ -504,10 +504,10 @@ object NaviAnalysis {
         logger.info(
           s"navi[${chain.name}] joined: ${joinedAll.size} paths (${joined.size} linked, ${extra.size} from empty intermediate sinks)"
         )
-        writeGraphs(joinedAll, chainDir.toString, joinedSources)
+        writeGraphs(joinedAll, chainDir.toString, joinedSources, c.enableSinkDedup)
         if (c.enableNaviDebugDump) writeReport(joinedAll, chainDir.resolve("joined").toString, joinedSources)
       } else {
-        writeGraphs(perSegment.head._1, chainDir.toString, perSegment.head._2)
+        writeGraphs(perSegment.head._1, chainDir.toString, perSegment.head._2, c.enableSinkDedup)
       }
     }
   }
@@ -837,10 +837,50 @@ object NaviAnalysis {
   private def nodeKey(node: CfgNode): (String, Int, String) =
     (node.file.headOption.map(_.name).getOrElse(""), node.lineNumber.getOrElse(-1), node.code)
 
+  /** A sink shape ignores digits and whitespace so the same template echoed from many pages collapses to one shape.
+    */
+  private def sinkShape(path: TaintPath): String =
+    path.sink.code.replaceAll("\\s+", " ").replaceAll("\\d+", "N").take(160)
+
+  private def sinkFile(path: TaintPath): String = lineKey(path.sink)._1
+
+  /** A page that is copied into many files (a shared header, a shared template) is reported once or twice per request
+    * source instead of once per file. Sinks that only appear in a couple of files are left untouched.
+    */
+  private def dedupSlices(paths: List[TaintPath]): List[TaintPath] = {
+    val sourceSpreadThreshold    = 8
+    val shapeSpreadThreshold     = 5
+    val representativesPerSource = 3
+    val perShapeCap              = 2
+    paths
+      .groupBy(path => lineKey(path.source))
+      .toList
+      .flatMap { case (_, sourcePaths) =>
+        val sinkFiles = sourcePaths.map(sinkFile).distinct
+        if (sinkFiles.size >= sourceSpreadThreshold) {
+          sourcePaths
+            .groupBy(sinkShape)
+            .toList
+            .sortBy { case (_, group) => group.map(p => (sinkFile(p), p.sink.lineNumber.getOrElse(0))).min }
+            .flatMap(_._2.take(1))
+            .take(representativesPerSource)
+        } else {
+          sourcePaths
+            .groupBy(sinkShape)
+            .toList
+            .flatMap { case (_, group) =>
+              if (group.map(sinkFile).distinct.size >= shapeSpreadThreshold) group.take(1)
+              else group.take(perShapeCap)
+            }
+        }
+      }
+  }
+
   /** Writes the agent facing report: a single graph file per chain, directly in the chain directory. */
-  private def writeGraphs(paths: List[TaintPath], dir: String, sources: List[CfgNode]): Unit = {
+  private def writeGraphs(paths: List[TaintPath], dir: String, sources: List[CfgNode], dedup: Boolean = false): Unit = {
     FileSys.ensureDirectoryExists(dir)
-    val graphs       = SinkGraphBuilder.build(paths, sources.toSet)
+    val effective    = if (dedup) dedupSlices(paths) else paths
+    val graphs       = SinkGraphBuilder.build(effective, sources.toSet)
     val graphsStream = new PrintStream(new FileOutputStream(Paths.get(dir, "taint-analysis-graphs.json").toFile))
     try graphsStream.println(TaintResult.renderGraphs(graphs))
     finally graphsStream.close()
