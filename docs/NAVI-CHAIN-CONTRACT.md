@@ -200,6 +200,8 @@ navi[xss-second-order] joined: 104 paths (6 linked, 101 from empty intermediate 
 | `--enable-extract-flow` | 桥接 `extract(mysqli_fetch_array(...))`，ChurchCRM 一类应用的二次 XSS 依赖它 |
 | `--enable-output-buffer` | 捕获 `ob_start()+include` 的缓冲输出（PhoenixCart 的模板渲染依赖它） |
 | `--enable-field-summary=class\|class+global` | 同类/跨类对象字段读写桥接 |
+| `--enable-array-params` | 把调用处数组实参的字面量元素按 key 桥到被调方法形参的 `$参数["key"]` 读点。**数组在 A 文件组装、函数在 B 文件声明**时必须开（DVWA 的 `$page` → `dvwaHtmlEcho($pPage)` 就是这一形态） |
+| `--enable-dynamic-includes` | 对 `require_once … "dir/{$var}"` 这类运行时命名的 include，把该前缀下脚本 `<global>` 里写的同名变量桥到 require 之后的读点。**DVWA 的 `require_once … "xss_r/source/{$vulnerabilityFile}"` 依赖它** |
 | `--enable-navi-debug-dump` | 写 §6.2 与分段目录（默认关） |
 
 ---
@@ -266,3 +268,38 @@ WordPress 的读写发生在不同请求、不同文件，中间隔着数据库�
 实测（WordPress 6.x，`--enable-wordpress`）：`default→sqlWrite` 186、`default→sqlRead` 228、`wpObject→Xss` 255，表级接出 809 条候选、324 条读后渲染，最终 **237 条路径、6 个 sink**。收敛靠的是第 3、4 条：去掉第 4 条会膨胀到 134151 条渲染、12927 条路径。
 
 开关：`--enable-table-join`（默认关，WordPress 模式下自动开启；单独打开时仅对 `bridge` 含 `table` 的链生效）。
+
+---
+
+## 12. 各应用的必需开关（复现实验用）
+
+同一份 jar、同一份 `--custom-source` 下，不同应用要补的开关不同；缺少下面任何一个，对应的链会整条消失。
+
+| 应用 | 除六链默认之外的必需开关 | 缺了会怎样 |
+|---|---|---|
+| DVWA | `--enable-include-scope`、`--enable-global-data-dependency`、`--enable-array-params`、`--enable-dynamic-includes` | 缺前两个数组/全局跨文件不通；缺后两个：反射型 XSS 的 `dvwaHtmlEcho($page)` 与动态 include 两跳断裂，`xss-direct` 里 `dvwaPage.inc.php:380` 那条反射链不出现 |
+| bWAPP | `--enable-include-scope`、`--enable-global-data-dependency` | 存储型 `xss_stored_3` 的 `$_SESSION` 链断（见 `SuperglobalFlowPass`） |
+| ChurchCRM | `--enable-extract-flow` | 6 条 CVE 里 3 条（35534/39328/39335）依赖 `extract()` 桥 |
+| PhoenixCart | `--enable-output-buffer`、`--enable-include-scope` | `$Template->map` + `ob_start()` 的渲染链不通，评价页存储型 XSS 抓不到 |
+| yeswiki | `--enable-field-summary=class+global`、`--enable-callback-flow`、`--enable-output-buffer`、`--enable-template-sinks` | Twig/回调/对象字段三类输出点都会消失 |
+| phpMyFAQ | `--enable-template-sinks` | 模板 `|raw` 输出点一个都建不出来（源侧另需 Request 白名单） |
+| WordPress | `--enable-wordpress`（含 row hydration）、`--include-files`、`--enable-table-join` | 二次链与动态属性回填全部失效 |
+
+DVWA 的完整命令（当前口径，六链）：
+
+```bash
+docker exec -it php84-dev bash -c 'cd /app && java -Xmx16g -Xss16m \
+  -Dzipper.taint.progress.chunk=4 -Dzipper.controlflow.provenance.depth=16 \
+  -jar /home/so/ZIPPER-SourceCode/zipper-scan/target/zipper-scan-jar-with-dependencies.jar taint /app/dvwa \
+  --cpg-out /home/so/share/full-dvwa/cpg.bin \
+  --custom-source /home/so/zipper-test/source.json --custom-navi default \
+  --enable-deduplicate-flow --enable-enhanced-dynamic-call --enable-indirect-superglobal-fetching \
+  --enable-object-data-dependency --enable-sanitizer-keyword-match --fix-joern-call-graph \
+  --enable-ControlStructure --enable-Implicit-taint --enable-include-scope --enable-global-data-dependency \
+  --enable-field-summary=class+global --enable-callback-flow --enable-output-buffer \
+  --enable-extract-flow --enable-template-sinks \
+  --enable-array-params --enable-dynamic-includes \
+  --exclude-dirs=vendor --output-dir /home/so/share/full-dvwa'
+```
+
+已建好的 CPG 可直接复用：`--load-cpg /home/so/share/full2-dvwa/cpg.bin`，边在内存里补（`--enable-array-params`、`--enable-dynamic-includes` 都支持这种模式）。
