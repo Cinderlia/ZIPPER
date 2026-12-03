@@ -248,6 +248,7 @@ return $this->services->get(Performer::class)->run($formatter, 'formatter', comp
 | 14 | 包装式请求 API 与项目级净化包装（Symfony / phpMyFAQ） | P1 | 源侧已修，传播侧未做 | `PHPTaintSourceSearcher.requestSources()` 原先只认超全局，`methods` 配置进不了 default 源（已改为 `superGlobalFetching ++ methodCalls`）；builtin 的 `PHP.methods` 补了 26 条 receiver 限定条目（`$request`/`$this->request` 的 `getContent`，以及 `->{query,request,cookies,headers,attributes,files}->get|all`），`genericSanitizer` 补 `filterVar`/`filterInput`。phpMyFAQ 实测 `default sources=292` 但仍 0 条路径：值要跨 `json_decode` → 实体 setter → repository 读库 → getter → `render(file:, context:)` 四跳，对象字段/实体 getter 未建模是最后一环。详见 §14 |
 | 12 | `$arr[$var]` 写入不产生内存定义（数组图缺边） | P2 | 未做 | `MemoryUtils.getMemPtrs` 的 `<operator>.indexAccess` 只认 `StringLiteral`/`IntLiteral` 下标，`$sComment[$plg_fundID] = $aRow['plg_comment']` 这类写入被丢，读点自然拿不到污点。ChurchCRM 实测（见 §12）：新增 sink 行 71、误报约 70%，唯一直接收益是 CVE-2026-40483（`PledgeEditor.php:734`）。建议做成默认关的开关 `--enable-index-write-flow` |
 | 15 | 跨方法数组返回丢污点（Laravel 请求类 trait / 事件 payload） | P1 | 同方法部分已做（`--enable-array-copies`），跨方法未做 | `return ['k'=>$v]` → `$x = $obj->method()` → `$x['k']` 这一跳没有边；Firefly 三条 CVE 链都卡在这里（`ConvertsDataTypes`、`$request->all()`、事件 payload）。六链合计 347 条切片、三条链 0/3。用户 2026-12-01 “暂时放弃，记进 todo”。详见 §15 |
+| 16 | 框架把请求/实体藏在 vendor 层（Symfony Form 绑定、路由实体解析） | P1 | 未做（用户 2026-12-03 “先不做，计进 todo”） | Part-DB 2.12.0 的 CVE-2026-54615 三条链 0/3：① `$form->handleRequest($request)` 在 vendor 里经 property accessor 写实体，图上没有 request→entity 的边；③ 控制器参数 `AbstractLogEntry $logEntry` 由 ParamConverter 查库注入，应用层无 Doctrine 读调用；还需「被污染对象的 getter/属性读也带污点」。② 读 `parameters` → 写 `log` 属跨表二次流，结构性缺口，不建议做。可行性：路由实体解析易（几十行 + getter 传染），Form 绑定中等（`createForm(type,$entity)` 与 `handleRequest($request)` 配对，误报偏多，建议开关默认关）。详见 §16 |
 
 
 ---
@@ -380,3 +381,30 @@ public function getUserName() { return $this->usr_username; }   // :867
 
 **运行注意**：Firefly 的 CPG（`/home/so/share/full2-firefly3/cpg.bin`）跑 navi 需要 `-Xmx200g`，
 60g 会 `java.lang.OutOfMemoryError: Java heap space`。
+
+---
+
+## 16. 框架把请求与实体藏在 vendor 层（2026-12-03，Part-DB 2.12.0，CVE-2026-54615，未做）
+
+**背景**：Part-DB 上补了 Doctrine 读写建模（`--enable-doctrine`，提交 `01cb507`）之后，`default sources` 从 111 涨到 193、`sqlread-direct` 82 条路径、`sqlwrite-direct` 2 个 sink、`read-to-write` / `sqlwrite-second-order` 各 2 条；但 CVE-2026-54615 的三条数据流仍是 **0/3**，剩下的缺口都在框架层。
+
+**三条数据流与各自卡点**：
+
+| # | 数据流（报告中的首尾） | 现状 | 卡点 |
+|---|---|---|---|
+| ① | `src/Form/ParameterType.php:71-78`（`name` 字段无过滤）→ `AbstractParameter::setName()` → `src/Controller/PartController.php:471 $this->em->persist($new_part)` → `parameters.name` | 写点已识别（`--enable-doctrine`），无路径 | `$new_part` 的值来自 `$form->handleRequest($request)`，Symfony 在 vendor 里用 property accessor 写实体，图上没有 request → entity 的边 |
+| ② | `parameters.name` → `ParametersTrait::removeParameter()` → `LogSystem/EventLoggerListener::logElementDeleted()` → `CollectionElementDeleted::107 $this->extra['o'] = $deletedElement->getName()` → `log.extra` | 跨请求、跨表 | 读写不在同一个请求里，节点级 join 天然不成立；表级 join 目前只服务 WordPress（`contentTables` 写死） |
+| ③ | `log.extra.o` → `LogController::showLogs()`（`/log`）→ `DataTables/LogDataTable.php:209-212` → `LogEntryExtraColumn::46` → `src/Services/LogSystem/LogEntryExtraFormatter.php:168-175`（**唯一漏 `htmlspecialchars()` 的分支**）→ `templates/log_system/details/log_details.html.twig:114 {{ extra_html|raw }}` | sink 已建成（`<template templates/log_system/details/log_details.html.twig:114> {{ extra_html|raw }}`） | 上游起点是控制器参数 `AbstractLogEntry $logEntry`，由 Symfony ParamConverter 在 vendor 里查库注入，应用层没有 Doctrine 读调用 |
+
+**两个缺口的做法与代价**（2026-12-03 与用户讨论后的判断）：
+
+1. **路由实体解析 + getter 传染**（易，建议先做）
+   - 识别：控制器方法形参的类型是实体类（非标量）即视为「ORM 读结果」，并把它加进 `defaultSources`；
+   - 传染：被污染对象的 `getX()` / `->x` 读取结果也带污点（receiver → call 一条 `REACHING_DEF`），因为实体整对象来自库；
+   - 收益：覆盖大批 Symfony 列表页「读出来就回显」的形态；误报方向正确（实体确实来自库）。
+2. **Symfony Form 绑定**（中等，建议开关默认关）
+   - 配对 `createForm(Type::class, $entity)` 记住「表单变量 → 实体变量」，在 `$form->handleRequest($request)` 时把 request 连到实体变量；
+   - 风险：只要方法里出现 `handleRequest` 就把实体当脏，而实际只有表单字段对应的属性被写，误报偏多；表单变量跨方法传递时需要额外解析。
+3. **跨表二次流（②）**：不做。要的是表级 join 的通用化（表名解析、读写列交集、渲染锚点），且 Part-DB 的读写发生在不同请求的不同控制器里，收益/复杂度比不划算。
+
+**建议落地顺序**：路由实体解析 → getter 传染 → Form 绑定，每步在 Part-DB 上用 `--load-cpg /home/so/share/full2-partdb-all/cpg.bin` 量一次三条链与误报，再决定是否保留默认值。

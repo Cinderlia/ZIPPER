@@ -229,11 +229,9 @@ object NaviAnalysis {
     def looksDoctrine(call: Call): Boolean = {
       val receiver = call.receiver.headOption.map(_.code.trim.toLowerCase).getOrElse("")
       val fullName = call.methodFullName.toLowerCase
-      val byReceiver =
-        receiver.endsWith("em") || receiver.endsWith("entitymanager") || receiver.endsWith("manager") ||
-          receiver.contains("repository") || receiver.endsWith("repo") || receiver.endsWith("conn") ||
-          receiver.endsWith("connection") || receiver.endsWith("qb") || receiver.endsWith("querybuilder") ||
-          receiver.endsWith("->db") || receiver == "$db"
+      val receiverPattern =
+        """(^|->)(em|entitymanager|manager|repository|repo|conn|connection|qb|querybuilder|db|targetem)$""".r
+      val byReceiver = receiverPattern.findFirstIn(receiver).nonEmpty
       byReceiver || fullName.contains("doctrine")
     }
 
