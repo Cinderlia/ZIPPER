@@ -190,9 +190,68 @@ object NaviAnalysis {
       enableWrapperFinder = false,
       enableIndirectSuperGlobalFetching = c.enableIndirectSuperGlobalFetching
     )
-    val allSources     = sourceSearcher.requestSources()
-    val sqlSources     = sourceSearcher.sqlQuerySources()
-    val defaultSources = allSources
+    val allSources = sourceSearcher.requestSources()
+    val sqlSources = sourceSearcher.sqlQuerySources()
+
+    /** Doctrine keeps SQL inside the ORM: application code asks an entity manager or a repository for entities, and
+      * writes them back with `persist()`/`flush()`. Neither call carries SQL text, so the SQL source and sink searchers
+      * never see them; when `--enable-doctrine` is on, the calls themselves stand in for the database access.
+      */
+    val doctrineReadNames: Set[String] = Set(
+      "find",
+      "findby",
+      "findoneby",
+      "findall",
+      "getresult",
+      "getarrayresult",
+      "getscalarresult",
+      "getsinglecolumn",
+      "getsinglecolumnresult",
+      "getsingleresult",
+      "getonornullresult",
+      "getonerootnullresult",
+      "toiterable",
+      "matching",
+      "fetchassociative",
+      "fetchallassociative",
+      "fetchallkeyvalue",
+      "fetchallassociativelist",
+      "fetchone",
+      "fetchnumeric",
+      "fetchfirstcolumn",
+      "fetchall",
+      "executequery"
+    )
+
+    val doctrineWriteNames: Set[String] =
+      Set("persist", "remove", "executestatement", "executeupdate", "insert", "update", "delete")
+
+    def looksDoctrine(call: Call): Boolean = {
+      val receiver = call.receiver.headOption.map(_.code.trim.toLowerCase).getOrElse("")
+      val fullName = call.methodFullName.toLowerCase
+      val byReceiver =
+        receiver.endsWith("em") || receiver.endsWith("entitymanager") || receiver.endsWith("manager") ||
+          receiver.contains("repository") || receiver.endsWith("repo") || receiver.endsWith("conn") ||
+          receiver.endsWith("connection") || receiver.endsWith("qb") || receiver.endsWith("querybuilder") ||
+          receiver.endsWith("->db") || receiver == "$db"
+      byReceiver || fullName.contains("doctrine")
+    }
+
+    val doctrineReadCalls: List[Call] =
+      if (!c.enableDoctrine) Nil
+      else
+        cpg.call
+          .filter(call => doctrineReadNames.contains(call.name.toLowerCase) && looksDoctrine(call))
+          .toList
+
+    val doctrineWriteCalls: List[Call] =
+      if (!c.enableDoctrine) Nil
+      else
+        cpg.call
+          .filter(call => doctrineWriteNames.contains(call.name.toLowerCase) && looksDoctrine(call))
+          .toList
+
+    val defaultSources = if (c.enableDoctrine) (allSources ++ doctrineReadCalls).distinctBy(_.id()) else allSources
     val wpObjectSources: List[CfgNode] =
       cpg.call.filter(call => wpObjectField(call).nonEmpty).toList
     val allSinks = TaintSinkSearcher.create(cpg, api.vsa).search()
@@ -230,10 +289,11 @@ object NaviAnalysis {
 
     def resolveSources(selector: String): List[CfgNode] =
       selector.trim.toLowerCase match {
-        case "default"                                   => defaultSources
-        case "sql" | "sqlquery" | "sqlread" | "sql-read" => sqlSources
-        case "wpobject" | "wp-object" | "wpobj"          => wpObjectSources
-        case "fileread" | "file-read" | "file_read"      => fileReadCalls
+        case "default" => defaultSources
+        case "sql" | "sqlquery" | "sqlread" | "sql-read" =>
+          if (c.enableDoctrine) (sqlSources ++ doctrineReadCalls).distinctBy(_.id()) else sqlSources
+        case "wpobject" | "wp-object" | "wpobj"     => wpObjectSources
+        case "fileread" | "file-read" | "file_read" => fileReadCalls
         case other =>
           logger.warn(s"navi: unknown source selector '$other', using default sources")
           defaultSources
@@ -254,7 +314,7 @@ object NaviAnalysis {
       * this, the selector reused the SQL-injection sink set (a handful of calls) and the second segment never linked.
       */
     def sqlReadSinks: Map[String, List[TaintSink]] = {
-      val readCalls   = sqlSources.collect { case call: Call => call }
+      val readCalls   = (sqlSources ++ doctrineReadCalls).collect { case call: Call => call }
       val readCallIds = readCalls.map(_.id()).toSet
       val fromSources = readCalls.map(call => DirectNodeSink(call): TaintSink)
       val fromSinks = sqlSinks(SqlStatementKind.Read).values.flatten.toList.filter {
@@ -321,10 +381,11 @@ object NaviAnalysis {
             SqlStatementClassifier.kindOfCall(call).contains(SqlStatementKind.Write)
         )
         .toList
+      val withDoctrine = if (c.enableDoctrine) (calls ++ doctrineWriteCalls).distinctBy(_.id()) else calls
       // A model write reads its data through the receiver (`$model->save()` has no arguments), so the receiver is part
       // of the sink probe; for a plain SQL executor the receiver is the connection and carries no data.
       Map(
-        "SqlWrite" -> calls.map(call =>
+        "SqlWrite" -> withDoctrine.map(call =>
           CallArgumentSink(call, (call.receiver.toList ++ call.argument.toList)): TaintSink
         )
       )

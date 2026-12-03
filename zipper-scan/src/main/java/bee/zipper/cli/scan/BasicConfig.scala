@@ -345,6 +345,15 @@ class EngineConfig {
   var enableFrameworkFlow: Boolean = false
 
   @CommandLine.Option(
+    names = Array("--enable-doctrine"),
+    description = Array(
+      "Model Doctrine database access: entity manager and repository reads (find/findBy/getResult/fetch*) count as SQL " +
+        "read points, and persist/remove/executeStatement count as SQL write points"
+    )
+  )
+  var enableDoctrine: Boolean = false
+
+  @CommandLine.Option(
     names = Array("--enable-table-join"),
     description = Array(
       "Join navigation segments at table level: a row a request writes into a content table is read back from the " +
