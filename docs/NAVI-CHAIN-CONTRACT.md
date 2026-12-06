@@ -150,7 +150,7 @@ navi[xss-second-order] joined: 104 paths (6 linked, 101 from empty intermediate 
 | `sinks[].nodes[]` | object | 路径上的**代码行**，按 `file:line` 去重，`id` 形如 `n1…nN`（首次出现顺序） |
 | `sinks[].nodes[].at` | string | `"<相对路径>:<行号>"`，行号 1-based |
 | `sinks[].nodes[].code` | string | 该行源码（过长会截断） |
-| `sinks[].nodes[].role` | string? | 仅在两段链的**桥**上有值：`"sqlRead"` 表示这一行是第一段的末端（读库调用），第二段从这里继续。单段链（`xss-direct`、`sqlwrite-direct`、`read-to-write` 等）没有 join，字段缺省 |
+| `sinks[].nodes[].role` | string? | 节点在链里的位置：`"source"` 是数据进入的那一行（路径入口，通常是 `$_POST[...]` 之类的读取）、`"sink"` 是漏洞点、`"sqlRead"` 是两段链的**桥**（第一段末端 = 读库调用，第二段从这里继续）。单段链没有 join，`sqlRead` 缺省；三者之外的节点不带该字段 |
 | `sinks[].edges[]` | object | 有向边，`from`/`to` 是 node id |
 | `sinks[].edges[].kind` | string | `data`（数据流）/ `control`（控制流）/ `call-arg`（实参→形参）/ `return`（返回值）/ `field`（对象字段） |
 | `sinks[].optionalGuards` | string[] | 路径上可选分支的守卫代码，可能为空 |

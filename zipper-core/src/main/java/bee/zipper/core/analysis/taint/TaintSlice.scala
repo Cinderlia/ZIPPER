@@ -328,11 +328,20 @@ object SinkGraphBuilder {
     else "data"
   }
 
-  /** Annotate the node where the two navi segments are joined (`TaintPath.middleNode`): the SQL read call whose result
-    * the second segment consumes. Single-segment paths carry no middle node, so their nodes stay unannotated.
+  /** Annotate the role of a node: the sink line, the join point of a two-segment chain (the SQL read call whose result
+    * the second segment consumes), or the entry point of the path (the request read that starts it). Single-segment
+    * paths have no middle node, so only `source` and `sink` appear for them.
     */
-  private def roleOf(key: (String, Int), joinKeys: Set[(String, Int)]): Option[String] =
-    if (joinKeys.contains(key)) Some("sqlRead") else None
+  private def roleOf(
+    key: (String, Int),
+    joinKeys: Set[(String, Int)],
+    sourceKeys: Set[(String, Int)],
+    sinkKey: (String, Int)
+  ): Option[String] =
+    if (key == sinkKey) Some("sink")
+    else if (joinKeys.contains(key)) Some("sqlRead")
+    else if (sourceKeys.contains(key)) Some("source")
+    else None
 
   /** One graph per sink, nodes deduplicated by source line, edges from every execution deduplicated. */
   def build(paths: List[TaintPath], sources: Set[CfgNode]): List[SinkGraph] = {
@@ -389,11 +398,13 @@ object SinkGraphBuilder {
           }
         }
 
-        val joinKeys = group.flatMap(_.middleNode).map(keyOf).toSet
+        val joinKeys   = group.flatMap(_.middleNode).map(keyOf).toSet
+        val sourceKeys = group.map(path => keyOf(path.path.headOption.getOrElse(path.source))).toSet
+        val sinkKey    = keyOf(sink)
 
         val nodes = order.toList.map { key =>
           val (file, line) = key
-          SinkGraphNode(ids(key), s"$file:$line", displayCode(byKey(key)), roleOf(key, joinKeys))
+          SinkGraphNode(ids(key), s"$file:$line", displayCode(byKey(key)), roleOf(key, joinKeys, sourceKeys, sinkKey))
         }
         val params = group.flatMap(path => param(path.source.code)).distinct.sorted
         SinkGraph(
