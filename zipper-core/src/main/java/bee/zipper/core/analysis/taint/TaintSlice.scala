@@ -32,7 +32,7 @@ case class TaintSlice(
 case class CompactFlow(kind: String, sink: String, source: String, param: Option[String], steps: List[String])
 
 /** Per-sink graph for symbolic execution: one node per source line and typed edges. */
-case class SinkGraphNode(id: String, at: String, code: String)
+case class SinkGraphNode(id: String, at: String, code: String, role: Option[String] = None)
 case class SinkGraphEdge(from: String, to: String, kind: String)
 case class SinkGraph(
   kind: String,
@@ -328,6 +328,12 @@ object SinkGraphBuilder {
     else "data"
   }
 
+  /** Annotate the node where the two navi segments are joined (`TaintPath.middleNode`): the SQL read call whose result
+    * the second segment consumes. Single-segment paths carry no middle node, so their nodes stay unannotated.
+    */
+  private def roleOf(key: (String, Int), joinKeys: Set[(String, Int)]): Option[String] =
+    if (joinKeys.contains(key)) Some("sqlRead") else None
+
   /** One graph per sink, nodes deduplicated by source line, edges from every execution deduplicated. */
   def build(paths: List[TaintPath], sources: Set[CfgNode]): List[SinkGraph] = {
     val sourceIds = sources.map(_.id())
@@ -383,9 +389,11 @@ object SinkGraphBuilder {
           }
         }
 
+        val joinKeys = group.flatMap(_.middleNode).map(keyOf).toSet
+
         val nodes = order.toList.map { key =>
           val (file, line) = key
-          SinkGraphNode(ids(key), s"$file:$line", displayCode(byKey(key)))
+          SinkGraphNode(ids(key), s"$file:$line", displayCode(byKey(key)), roleOf(key, joinKeys))
         }
         val params = group.flatMap(path => param(path.source.code)).distinct.sorted
         SinkGraph(
