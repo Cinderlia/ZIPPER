@@ -362,7 +362,8 @@ object TaintCmd {
           aliasFinder = aliasFinder,
           enableControlStructure = !directDataflowOnly && c.enableControlStructure,
           enableImplicitTaint = !directDataflowOnly && c.enableImplicitTaint,
-          includeUntaintedSinks = !directDataflowOnly && c.enableControlStructure
+          includeUntaintedSinks = !directDataflowOnly && c.enableControlStructure,
+          strictXssSanitizer = c.enableXssStrictSanitizer
         )
     val result = taintAnalysis.analyze()
     if (c.enableReachabilityAnalysis || reachabilityReport.nonEmpty) {

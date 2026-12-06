@@ -305,3 +305,12 @@ PHP 把实参与形参放在同一内存槽，所以函数体里读 `$参数["ke
 - 三条收敛规则：①同一个源（请求入口 `file:line`）波及 ≥8 个输出文件 → 视为共享模板，只保留 3 条代表（取不同输出形状）；②同一段输出代码出现在 ≥5 个文件 → 折叠成 1 条；③其余情况每（源, 输出形状）最多 2 条，消掉同一张结果表里多个单元格的重复。
 - 实测 bWAPP：六链合计 **673 → 229** 条（xss-direct 287→88、xss-second-order 267→85、sqlread 60→36、sqlwrite 27→18、read-to-write/sqlwrite-second-order 16→1），删除的文件全部是「只有复制头」的页面；DVWA 对照 45 → 43，反射型和存储型两条 ground truth 的 sink 仍在。
 - 注意：无阈值版本（每一对源+形状都折叠）会误删真漏洞（实测 XVWA 的 `cmdi/home.php:43`、PhoenixCart 的属性表 echo），因此阈值不可去掉。
+
+### 3.13 `--enable-xss-strict-sanitizer`（默认关）
+
+`PathFilter.isValidNode` 对 XSS 采用「保留」策略：`htmlspecialchars` / `htmlentities` / `strip_tags` / `rawurlencode` / `urlencode` 这类**上下文相关**的编码器，只要出现在路径上就整条丢掉，理由是一个在正文安全的编码器放进属性或 `<script>` 里仍可能被绕过。这个开关把该策略切成「丢弃」：命中名单即视为已净化。
+
+- 只在 `VulnKind.Xss` 上生效；SQL 类不受影响（`cast` 对 SQL 链的语义见 §3.9 与 `PathFilter.castKeepsFlow`）。
+- `TaintPathFilters.isReliableXssValueFilter` 里的强净化（如数值转换）在两种模式下都丢弃，不受开关影响。
+- 实测 DVWA：开关前后六链 sink 数都是 `xss-direct 9 / xss-second-order 5 / sqlwrite-direct 10 / read-to-write 0 / sqlread-direct 21 / sqlwrite-second-order 0`（合计 45）；差别是 `xss_r/source/impossible.php`（`htmlspecialchars` 后回显）这条源从 `xss-direct` 里消失，而 low/medium/high 三档仍全部保留——即只去掉「输出端确实做了转义」的假阳性。
+- 不处理预处理语句（`bindParam` 是参数化查询而非转义），`xss_s/source/impossible.php` 仍会出现在 `sqlwrite-direct`。

@@ -599,7 +599,8 @@ object NaviAnalysis {
       aliasFinder = aliasFinder,
       enableControlStructure = enableControlStructure,
       enableImplicitTaint = enableControlStructure && c.enableImplicitTaint,
-      includeUntaintedSinks = includeUntaintedSinks
+      includeUntaintedSinks = includeUntaintedSinks,
+      strictXssSanitizer = c.enableXssStrictSanitizer
     )
     val result = analysis.analyze().paths.toList
     logger.info(s"navi segment: sources=${sources.size}, sinkKinds=${sinks

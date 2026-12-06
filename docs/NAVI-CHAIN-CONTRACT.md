@@ -303,3 +303,16 @@ docker exec -it php84-dev bash -c 'cd /app && java -Xmx16g -Xss16m \
 ```
 
 已建好的 CPG 可直接复用：`--load-cpg /home/so/share/full2-dvwa/cpg.bin`，边在内存里补（`--enable-array-params`、`--enable-dynamic-includes` 都支持这种模式）。
+
+DVWA 当前基线（`--load-cpg` 复用同一 CPG，输出 `/home/so/share/dvwa-xss/`）：
+
+| 链 | sinkSize | ground truth |
+|---|---|---|
+| `xss-direct` | 9 | 反射型 `xss_r` low/medium/high **3/3**（`dvwa/includes/dvwaPage.inc.php:380`） |
+| `xss-second-order` | 5 | 存储型 `xss_s` 读侧：`dvwaPage.inc.php:601` → `:605` → `:615` → `:599` → `xss_s/index.php:72` → `:380` |
+| `sqlwrite-direct` | 10 | 存储型写侧：`xss_s/source/{low,medium,high}.php:17/19` |
+| `read-to-write` | 0 | — |
+| `sqlread-direct` | 21 | `sqli/source/*`、`sqli_blind/source/*`、`brute/source/*` 的查询点 |
+| `sqlwrite-second-order` | 0 | — |
+
+`xss_d`（DOM 型）**不在这份基线里**：源 `document.location.href` 与 sink 都在 heredoc 里的内联 JS 中，PHP 图不会产生这两个节点，见 `UNRESOLVED-ISSUES.md` §17。加上 `--enable-xss-strict-sanitizer` 后六链 sink 数不变（45），仅 `xss_r/source/impossible.php`（输出端 `htmlspecialchars`）不再作为源出现。

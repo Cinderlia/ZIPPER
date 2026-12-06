@@ -249,6 +249,7 @@ return $this->services->get(Performer::class)->run($formatter, 'formatter', comp
 | 12 | `$arr[$var]` 写入不产生内存定义（数组图缺边） | P2 | 未做 | `MemoryUtils.getMemPtrs` 的 `<operator>.indexAccess` 只认 `StringLiteral`/`IntLiteral` 下标，`$sComment[$plg_fundID] = $aRow['plg_comment']` 这类写入被丢，读点自然拿不到污点。ChurchCRM 实测（见 §12）：新增 sink 行 71、误报约 70%，唯一直接收益是 CVE-2026-40483（`PledgeEditor.php:734`）。建议做成默认关的开关 `--enable-index-write-flow` |
 | 15 | 跨方法数组返回丢污点（Laravel 请求类 trait / 事件 payload） | P1 | 同方法部分已做（`--enable-array-copies`），跨方法未做 | `return ['k'=>$v]` → `$x = $obj->method()` → `$x['k']` 这一跳没有边；Firefly 三条 CVE 链都卡在这里（`ConvertsDataTypes`、`$request->all()`、事件 payload）。六链合计 347 条切片、三条链 0/3。用户 2026-12-01 “暂时放弃，记进 todo”。详见 §15 |
 | 16 | 框架把请求/实体藏在 vendor 层（Symfony Form 绑定、路由实体解析） | P1 | 未做（用户 2026-12-03 “先不做，计进 todo”） | Part-DB 2.12.0 的 CVE-2026-54615 三条链 0/3：① `$form->handleRequest($request)` 在 vendor 里经 property accessor 写实体，图上没有 request→entity 的边；③ 控制器参数 `AbstractLogEntry $logEntry` 由 ParamConverter 查库注入，应用层无 Doctrine 读调用；还需「被污染对象的 getter/属性读也带污点」。② 读 `parameters` → 写 `log` 属跨表二次流，结构性缺口，不建议做。可行性：路由实体解析易（几十行 + getter 传染），Form 绑定中等（`createForm(type,$entity)` 与 `handleRequest($request)` 配对，误报偏多，建议开关默认关）。详见 §16 |
+| 17 | DOM 型 XSS：源与 sink 都在内联 JS 里 | P2 | 未做（用户 2026-12-06 “记 todo”） | DVWA `xss_d` 0/3：源 `document.location.href`、sink `document.write` 都写在 heredoc 的内联 `<script>` 里，PHP 前端只把它们当字符串，CPG 里没有这两个节点。要出链就得建 JS 图（joern-js）或对 heredoc 做 HTML/JS 解析，工作量与 PHP 数据流模型正交。现状：反射/存储两型 3/3 已覆盖，DOM 型在**六链口径下永远为 0**，统计时应单列。详见 §17 |
 
 
 ---
@@ -408,3 +409,28 @@ public function getUserName() { return $this->usr_username; }   // :867
 3. **跨表二次流（②）**：不做。要的是表级 join 的通用化（表名解析、读写列交集、渲染锚点），且 Part-DB 的读写发生在不同请求的不同控制器里，收益/复杂度比不划算。
 
 **建议落地顺序**：路由实体解析 → getter 传染 → Form 绑定，每步在 Part-DB 上用 `--load-cpg /home/so/share/full2-partdb-all/cpg.bin` 量一次三条链与误报，再决定是否保留默认值。
+
+
+---
+
+## 17. DOM 型 XSS：源与 sink 都在内联 JS 里（2026-12-06 记录，未实现）
+
+DVWA 的三档 DOM XSS（`vulnerabilities/xss_d/source/{low,medium,high}.php`）在六链口径下恒为 0/3，原因是**它不属于 PHP 数据流**：
+
+```php
+// vulnerabilities/xss_d/source/low.php
+$default = "English";
+if (!$default) { $default = $_GET['default']; }
+...
+eval('?>' . '<script>document.write("<select>...")</select>";</script>');
+```
+
+- 源：`document.location.href.split('=')[1]`（浏览器端 URL，PHP 从未读过）；
+- sink：`document.write(...)`（浏览器端 DOM 写）；
+- 两者都在 heredoc 拼进页面的 `<script>` 文本里，PHP 前端只把它们当字符串字面量，CPG 里既没有 `document.location` 这个 IDENTIFIER，也没有 `document.write` 这个 CALL。
+
+实测：`full2-dvwa` 与加上 `--enable-array-params`/`--enable-dynamic-includes` 的 `dvwa-xss` 两次运行，`xss-direct` 里 `vulnerabilities/xss_d/**` 一个节点都没有；而反射型（`xss_r`）与存储型（`xss_s`）在三档难度上都是 3/3。
+
+要做需要二选一（都不小）：① 接 joern-js 建一份 JS 图，把 PHP 侧 `echo`/heredoc 的字符串内容作为跨语言桥接点；② 对 heredoc / 大字符串做 HTML+JS 解析，抽出 `<script>` 内的赋值与 DOM 写点，按“浏览器侧 sink”登记。二者都与现有 `TaintAnalysis` 的 PHP 语义正交，且收益仅限于 DOM 型 XSS 这一族。
+
+**统计口径**：报告与 PPT 里把 DOM 型单列（DVWA 8 个 XSS 用例 = 反射 3 + 存储 3 + DOM 2/3 未覆盖），不要并入 `xss-direct` 的命中率分母。

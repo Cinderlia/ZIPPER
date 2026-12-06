@@ -234,6 +234,16 @@ class EngineConfig {
   var enableSanitizerKeywordMatching: Boolean = false
 
   @CommandLine.Option(
+    names = Array("--enable-xss-strict-sanitizer"),
+    description = Array(
+      "Treat context-dependent XSS encoders (htmlspecialchars, htmlentities, strip_tags, rawurlencode, urlencode) " +
+        "as sanitizers and drop the paths through them. Off by default: such an encoder can still be unsafe in an " +
+        "attribute or script context, so keeping it is the conservative choice for reporting."
+    )
+  )
+  var enableXssStrictSanitizer: Boolean = false
+
+  @CommandLine.Option(
     names = Array("--enable-wordpress"),
     description = Array(
       "Enable WordPress hook and option resolution (add_filter/add_action, apply_filters/do_action, update_option/get_option)"

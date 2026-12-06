@@ -32,10 +32,12 @@ class DefaultTaintAnalysis(
   aliasFinder: Option[AliasFinder] = None,
   enableControlStructure: Boolean = false,
   enableImplicitTaint: Boolean = false,
-  includeUntaintedSinks: Boolean = true
+  includeUntaintedSinks: Boolean = true,
+  strictXssSanitizer: Boolean = false
 ) extends TaintAnalysis {
-  private val language   = cpg.metaData.language.head
-  private val pathFilter = new PathFilter(cpg, vsa, language, exploitMode, enableCustomSanitizer, enableKeywordMatching)
+  private val language = cpg.metaData.language.head
+  private val pathFilter =
+    new PathFilter(cpg, vsa, language, exploitMode, enableCustomSanitizer, enableKeywordMatching, strictXssSanitizer)
   private val controlStructurePathEnhancer = new ControlStructurePathEnhancer
   private val taintControlFlowProvenance   = new TaintControlFlowProvenance(sources.toSet)
   private val taintSourceNodes             = sources.toSet
@@ -319,7 +321,8 @@ object DefaultTaintAnalysis {
     aliasFinder: Option[AliasFinder] = None,
     enableControlStructure: Boolean = false,
     enableImplicitTaint: Boolean = false,
-    includeUntaintedSinks: Boolean = true
+    includeUntaintedSinks: Boolean = true,
+    strictXssSanitizer: Boolean = false
   ): DefaultTaintAnalysis = {
     val sources = {
       val searcher =
@@ -344,7 +347,8 @@ object DefaultTaintAnalysis {
       aliasFinder,
       enableControlStructure,
       enableImplicitTaint,
-      includeUntaintedSinks
+      includeUntaintedSinks,
+      strictXssSanitizer
     )
   }
 }

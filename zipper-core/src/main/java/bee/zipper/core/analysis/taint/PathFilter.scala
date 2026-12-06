@@ -18,7 +18,8 @@ class PathFilter(
   language: String,
   exploitMode: Boolean,
   enableCustomSanitizer: Boolean,
-  enableKeywordMatching: Boolean
+  enableKeywordMatching: Boolean,
+  strictXssSanitizer: Boolean = false
 ) {
   private val reachAnalysis = new ReachabilityAnalysis(vsa)
 
@@ -211,10 +212,18 @@ class PathFilter(
           true
         case call: Call
             if taintPath.kind.equalsIgnoreCase(VulnKind.Xss) &&
-              (vulnSanFunNames.contains(call.name) || vulnSanMethods.exists(_.methodName == call.name)) =>
+              (vulnSanFunNames.contains(call.name) || vulnSanMethods.exists(_.methodName == call.name)) &&
+              !strictXssSanitizer =>
           // Keep context-dependent XSS encoders in the report; they may be safe in one output context and unsafe in another.
+          // With `strictXssSanitizer` the caller accepts losing those borderline cases, so the encoder filters the path.
           true
         case call: Call =>
+          if (
+            strictXssSanitizer && taintPath.kind.equalsIgnoreCase(VulnKind.Xss) &&
+            !TaintPathFilters.isReliableXssValueFilter(call.name) &&
+            (vulnSanFunNames.contains(call.name) || vulnSanMethods.exists(_.methodName == call.name))
+          )
+            return false
           // A cast around a request value is not a SQL neutralizer: `$db->query("... " . (int) $_GET['id'])` still
           // shows the request value reaching the write, which is what the injection chains report. For output kinds the
           // cast stays a sanitizer.
@@ -247,8 +256,9 @@ class PathFilter(
                 val prefix     = path.takeWhile(_ != curr)
                 val taintedIdx = inferTaintedArgIndexFromPrefix(prefix, curr)
                 val xssSanitizerRetained = taintPath.kind.equalsIgnoreCase(VulnKind.Xss) &&
-                  (TaintPathFilters.isReliableXssValueFilter(curr.name) || vulnSanFunNames.contains(curr.name) ||
-                    vulnSanMethods.exists(_.methodName == curr.name))
+                  (TaintPathFilters.isReliableXssValueFilter(curr.name) ||
+                    (!strictXssSanitizer && (vulnSanFunNames.contains(curr.name) ||
+                      vulnSanMethods.exists(_.methodName == curr.name))))
                 val isFunSanitized    = isMatchFunSanitizer(curr, taintedIdx)
                 val isMethodSanitized = isMatchMethodSanitizer(curr, taintedIdx)
                 xssSanitizerRetained || !(isFunSanitized || isMethodSanitized)
