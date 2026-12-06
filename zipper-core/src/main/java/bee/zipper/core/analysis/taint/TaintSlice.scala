@@ -336,11 +336,13 @@ object SinkGraphBuilder {
     key: (String, Int),
     joinKeys: Set[(String, Int)],
     sourceKeys: Set[(String, Int)],
-    sinkKey: (String, Int)
+    sinkKey: (String, Int),
+    sqlTextKeys: Set[(String, Int)]
   ): Option[String] =
     if (key == sinkKey) Some("sink")
     else if (joinKeys.contains(key)) Some("sqlRead")
     else if (sourceKeys.contains(key)) Some("source")
+    else if (sqlTextKeys.contains(key)) Some("sqlText")
     else None
 
   /** One graph per sink, nodes deduplicated by source line, edges from every execution deduplicated. */
@@ -381,19 +383,28 @@ object SinkGraphBuilder {
           }
         }
 
-        val edges = mutable.LinkedHashSet.empty[SinkGraphEdge]
+        val edges       = mutable.LinkedHashSet.empty[SinkGraphEdge]
+        val sqlTextIds  = mutable.Set.empty[Long]
+        val sqlTextKeys = mutable.Set.empty[(String, Int)]
         group.foreach { path =>
+          val trimmed = path.trimmed
+          val ownIds  = trimmed.path.iterator.map(_.id()).toSet
+          val withSql = trimmed.contextPath
+          val textIds = withSql.iterator.filterNot(node => ownIds.contains(node.id())).map(_.id()).toSet
+          sqlTextIds ++= textIds
+          withSql.foreach(node => if (textIds.contains(node.id())) sqlTextKeys += keyOf(node))
           val seenIds = mutable.Set.empty[Long]
-          val significantNodes = path.path.zipWithIndex.filter { case (node, _) =>
+          val significantNodes = withSql.zipWithIndex.filter { case (node, _) =>
             significant(node, sourceIds, sink.id()) && seenIds.add(node.id())
           }
           significantNodes.foreach { case (node, _) => representative(node) }
           significantNodes.sliding(2).foreach {
             case List((a, ia), (b, ib)) =>
-              val segment = if (ib > ia) path.path.slice(ia + 1, ib + 1) else List(b)
+              val segment = if (ib > ia) withSql.slice(ia + 1, ib + 1) else List(b)
               val from    = idOf(a)
               val to      = idOf(b)
-              if (from != to) edges += SinkGraphEdge(from, to, edgeKind(segment, b))
+              val kind    = if (sqlTextIds.contains(a.id())) "sql" else edgeKind(segment, b)
+              if (from != to) edges += SinkGraphEdge(from, to, kind)
             case _ =>
           }
         }
@@ -404,7 +415,12 @@ object SinkGraphBuilder {
 
         val nodes = order.toList.map { key =>
           val (file, line) = key
-          SinkGraphNode(ids(key), s"$file:$line", displayCode(byKey(key)), roleOf(key, joinKeys, sourceKeys, sinkKey))
+          SinkGraphNode(
+            ids(key),
+            s"$file:$line",
+            displayCode(byKey(key)),
+            roleOf(key, joinKeys, sourceKeys, sinkKey, sqlTextKeys.toSet)
+          )
         }
         val params = group.flatMap(path => param(path.source.code)).distinct.sorted
         SinkGraph(
