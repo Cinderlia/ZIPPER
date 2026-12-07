@@ -64,7 +64,13 @@ object NaviConfig {
       join = Some(true)
     ),
     NaviChainSpec("sqlwrite-direct", List(NaviSegmentSpec("default", "sqlWrite"))),
-    NaviChainSpec("read-to-write", List(NaviSegmentSpec("sqlRead", "sqlWriteLoose"))),
+    // Database value written back into the database, as a two-segment navigation: the first segment only fixes which
+    // request reaches the read (control flow), the second one carries the value from that read into the write.
+    NaviChainSpec(
+      "read-to-write",
+      List(NaviSegmentSpec("default", "sqlRead", Some("read")), NaviSegmentSpec("sqlRead", "sqlWrite", Some("write"))),
+      join = Some(true)
+    ),
     NaviChainSpec("sqlread-direct", List(NaviSegmentSpec("default", "sqlRead"))),
     NaviChainSpec(
       "sqlwrite-second-order",

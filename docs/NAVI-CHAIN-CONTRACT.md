@@ -38,15 +38,16 @@ java -Xmx24g -jar zipper-scan/target/zipper-scan-jar-with-dependencies.jar taint
 | `xss-direct` | `default → Xss` | 否 | 一次 XSS：请求值直接被输出 |
 | `xss-second-order` | `default → sqlRead`；`sqlRead → Xss` | 是 | 二次 XSS：请求值入库，再从库里读出并输出 |
 | `sqlwrite-direct` | `default → sqlWrite` | 否 | 一次注入：请求值直接进入写语句（`INSERT/UPDATE/DELETE`） |
-| `read-to-write` | `sqlRead → sqlWriteLoose` | 否 | 库中取出的值再次被拼进写语句（二次 SQL 的写回半段） |
+| `read-to-write` | `default → sqlRead`；`sqlRead → sqlWrite` | 是 | 库中取出的值再次被拼进写语句（二次 SQL 的写回半段）；第一段只补“哪个请求走到这个读”，第二段才是取值→写回 |
 | `sqlread-direct` | `default → sqlRead` | 否 | 请求值到达 SQL 读调用（一次 SQL 的读半段，本身不是漏洞） |
 | `sqlwrite-second-order` | `default → sqlRead`；`sqlRead → sqlWriteLoose` | 是 | 二次 SQL：请求值入库，库值再进写语句 |
 
 约定：
 
 - 六条链**互不去重**。同一条 sink 行可以同时出现在 `xss-direct` 与 `xss-second-order`，下游按需并集，不做互相删除。
-- 段结果会按 `(source, sink, 控制流模式)` 缓存复用：`default → sqlRead` 只算一次，被 `xss-second-order`、`sqlread-direct`、`sqlwrite-second-order` 共用。
+- 段结果会按 `(source, sink, 控制流模式)` 缓存复用：`default → sqlRead` 只算一次，被 `xss-second-order`、`read-to-write`、`sqlread-direct`、`sqlwrite-second-order` 共用。
 - 链内非最后一段启用控制流分析并保留“未被污染的中间 sink”，以便与下一段拼接；最后一段只保留真实污染路径。
+- 拼接（`join: true`）要求前一段的 sink 节点与后一段的 source 节点是**同一个调用节点**（按 `head.id` 对齐）；拼不上的后半段按 `extra` 规则单独成图，因此 `read-to-write` 即使在“没有请求能走到这次读”的页面上也不会丢图，只是缺前一段。
 
 ---
 
@@ -214,7 +215,7 @@ navi[xss-second-order] joined: 104 paths (6 linked, 101 from empty intermediate 
 | `xss-direct` | `Xss` | 反射型 XSS | CWE-79 | 请求值直接进入输出点 |
 | `xss-second-order` | `Xss` | 存储型 XSS | CWE-79 | 请求值入库、读回、再输出；跨文件/跨请求 |
 | `sqlwrite-direct` | `SqlInjection` | 一次 SQL 注入（写） | CWE-89 | 请求值直接拼进写语句 |
-| `read-to-write` | `SqlWriteLoose` | 二次 SQL（写回半段） | CWE-89 | 库值再拼进写语句；**单独看不足以定漏洞**，需与 `sqlread-direct` 或 `sqlwrite-second-order` 合看 |
+| `read-to-write` | `SqlWrite` | 二次 SQL（写回半段） | CWE-89 | 库值再拼进写语句；第一段只决定“哪个请求走到这次读”，若该读没有请求可达，第二段仍按 `extra` 规则单独成图；**单独看不足以定漏洞**，需与 `sqlread-direct` 或 `sqlwrite-second-order` 合看 |
 | `sqlread-direct` | `SqlRead` | 请求值到达 SQL 读调用 | — | 不是漏洞本身，是“注入前段/数据来源”的证据 |
 | `sqlwrite-second-order` | `SqlWriteLoose` | 二次 SQL 注入（完整链） | CWE-89 | 请求值入库 → 库值 → 写语句 |
 
@@ -317,3 +318,5 @@ DVWA 当前基线（`--load-cpg` 复用同一 CPG，输出 `/home/so/share/dvwa-
 | `sqlwrite-second-order` | 0 | — |
 
 `xss_d`（DOM 型）**不在这份基线里**：源 `document.location.href` 与 sink 都在 heredoc 里的内联 JS 中，PHP 图不会产生这两个节点，见 `UNRESOLVED-ISSUES.md` §17。加上 `--enable-xss-strict-sanitizer` 后六链 sink 数不变（45），仅 `xss_r/source/impossible.php`（输出端 `htmlspecialchars`）不再作为源出现。
+
+`read-to-write` 自 2026-12-07 起是两段链（`default → sqlRead` 拼接 `sqlRead → sqlWrite`），与上面这张表的单段版本相比只多了一段"请求 → 读"，DVWA 上仍为 0（DVWA 没有二次 SQL）。
